@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>入稿前チェッカー</title>
+<meta name="description" content="同人誌の漫画原稿（PNG・PSD）を入稿前にチェックするツールです。サイズ、解像度、カラーモード、レイヤー、色の付いたゴミなどをまとめて確認できます。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --text: #23221f; --muted: #6b6963; --line: #e2dfd7;
+    --accent: #2f5d8a; --accent-bg: #e8f0f8; --radius: 10px;
+    --ok: #2e7d4f; --ok-bg: #e6f4ec; --warn: #9a6200; --warn-bg: #fdf3dc; --err: #b23434; --err-bg: #fbe9e9; --info: #4a5a6a; --info-bg: #eef1f4;
+  }
+  /* ダークモード（応援版のみ）：html に dark クラスが付いたときだけ暗くする */
+  :root.dark {
+    --bg: #1c1c1a; --card: #262624; --text: #ecebe6; --muted: #a8a69f; --line: #3a3936; --accent: #8fb8e0; --accent-bg: #23303d;
+      --ok: #7fd1a0; --ok-bg: #1f3428; --warn: #f0c060; --warn-bg: #3a3020; --err: #f09a9a; --err-bg: #3d2424; --info: #b8c4d0; --info-bg: #2a2f35;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Noto Sans JP", system-ui, sans-serif; font-size: 15px; line-height: 1.6; }
+  header, main, footer { max-width: 1100px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+  header { padding-top: 28px; padding-bottom: 8px; }
+  header h1 { font-size: 24px; margin: 0 0 4px; font-weight: 700; }
+  header p { margin: 0; color: var(--muted); font-size: 14px; }
+  main { padding-top: 16px; padding-bottom: 40px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 14px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; font-weight: 700; }
+  .card h2 small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 24px; }
+  @media (min-width: 800px) { .settings { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .opt-title { font-size: 13px; color: var(--muted); margin: 4px 0 6px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+  .seg input:checked + label { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  .seg input:focus-visible + label { outline: 2px solid var(--accent); }
+  .inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 14px; }
+  .inline input[type=number] { width: 84px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin-bottom: 8px; }
+  .check input { margin-top: 5px; }
+  .hint { font-size: 12px; color: var(--muted); margin: -4px 0 12px; }
+  .drop { display: block; border: 2px dashed var(--line); border-radius: var(--radius); padding: 32px 16px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-bg); }
+  .drop strong { display: block; font-size: 16px; margin-bottom: 4px; }
+  .drop span { font-size: 13px; color: var(--muted); }
+  #fileInput { display: none; }
+  .progress { font-size: 14px; color: var(--muted); margin-top: 10px; min-height: 1.6em; }
+  .progress.busy { display: flex; align-items: center; gap: 12px; color: var(--text); background: var(--accent-bg); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; }
+  .progress.done { color: var(--ok); font-weight: 700; }
+  .progress .p-main { flex: 1; min-width: 0; }
+  .progress .p-title { font-weight: 700; font-size: 15px; }
+  .progress .p-file { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spinner { flex: none; width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pbar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .pbar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .25s; }
+  .drop.busy { opacity: .5; pointer-events: none; }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .pill { border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 700; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.error { background: var(--err-bg); color: var(--err); }
+  .batch { list-style: none; margin: 0 0 12px; padding: 0; }
+  .batch li, .issues li { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin-bottom: 6px; }
+  .tag { flex: none; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 1px 7px; margin-top: 2px; min-width: 42px; text-align: center; }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  .tag.error { background: var(--err-bg); color: var(--err); }
+  .tag.info { background: var(--info-bg); color: var(--info); }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .result { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--card); }
+  .result.error { border-left: 4px solid var(--err); }
+  .result.warn { border-left: 4px solid var(--warn); }
+  .result.ok { border-left: 4px solid var(--ok); }
+  @media (min-width: 600px) { .result { grid-template-columns: 160px minmax(0, 1fr); } }
+  .thumb { width: 100%; height: auto; display: block; border: 1px solid var(--line); background: #fff; }
+  .result h3 { margin: 0 0 2px; font-size: 15px; word-break: break-all; }
+  .meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .issues { list-style: none; margin: 0; padding: 0; }
+  .safe-note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  .safe-list { margin: 0; padding-left: 1.2em; font-size: 13px; line-height: 1.8; }
+  .legend { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+  .legend i { display: inline-block; width: 14px; height: 0; vertical-align: middle; margin: 0 4px 0 10px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; }
+  .ghost { background: transparent; border: 1px solid var(--line); color: var(--text); padding: 7px 14px; font-size: 14px; }
+  .ghost[aria-pressed=true] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  #resultsCard { display: none; }
+  .thumb-btn { display: block; width: 100%; padding: 0; border: none; background: none; cursor: zoom-in; }
+  .thumb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .page-label { display: inline-block; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-bg); border-radius: 6px; padding: 1px 8px; margin-bottom: 4px; }
+  .viewer { position: fixed; inset: 0; z-index: 100; background: #161616; display: flex; flex-direction: column; color: #fff; }
+  .viewer[hidden] { display: none; }
+  .viewer-bar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
+  .viewer-bar .title { flex: 1; min-width: 160px; font-size: 14px; }
+  .viewer-bar .title span { display: block; font-size: 12px; color: #c8c8c8; }
+  .viewer-bar button { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.3); padding: 6px 12px; font-size: 14px; }
+  .viewer-body { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 0 12px 12px; }
+  #viewerCanvas { background: #fff; display: block; }
+  .viewer.fit #viewerCanvas { max-width: 100%; max-height: calc(100vh - 110px); width: auto; height: auto; }
+  .viewer-note { margin: 0; padding: 0 12px 10px; font-size: 12px; color: #c8c8c8; text-align: center; }
+  .censor-btn { margin-top: 8px; font-size: 13px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); }
+  .censor-btn[aria-pressed=true] { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); font-weight: 700; }
+  .censor-start { background: var(--accent); color: #fff; border: none; padding: 9px 16px; font-size: 14px; font-weight: 700; }
+  :root.dark .censor-start { color: #1c1c1a; }
+  .theme-switch { display: none; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .theme-switch.show { display: flex; }
+  .theme-switch button { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+  .theme-switch button.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+  .viewer-bar .ok-next { background: #2e7d4f; border-color: #2e7d4f; font-weight: 700; }
+  .viewer-bar .ok-next[aria-pressed=true] { background: #1d5a37; }
+  .viewer-bar [hidden] { display: none; }
+  footer { padding-bottom: 40px; color: var(--muted); font-size: 13px; }
+  footer a { color: var(--accent); }
+  .support { display: none; margin-bottom: 8px; }
+</style>
+<script>
+  // ===== 版の設定 =====
+  // 無料版は false、応援版は true（応援版だけダークモードが使える）
+  var SUPPORT_EDITION = false;
+  // 画面の明るさ（応援版のみ）：auto＝パソコンの設定に合わせる／light／dark
+  function applyTheme() {
+    var mode = "light";
+    if (SUPPORT_EDITION) {
+      try { mode = localStorage.getItem("preflight-theme") || "auto"; } catch (e) { mode = "auto"; }
+      if (mode === "auto") mode = (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    }
+    document.documentElement.classList.toggle("dark", mode === "dark");
+  }
+  applyTheme();
+</script>
+</head>
+<body>
+<header>
+  <h1>入稿前チェッカー</h1>
+  <p>漫画原稿（PNG・PSD）をまとめて読み込むと、サイズ・解像度・カラーモード・レイヤー・色の付いたゴミなどを入稿前にチェックします。原稿はどこにもアップロードされず、このブラウザの中だけで確認します。</p>
+  <div class="theme-switch" id="themeSwitch">画面の明るさ：
+    <button type="button" data-theme="auto">パソコンに合わせる</button>
+    <button type="button" data-theme="light">明るい</button>
+    <button type="button" data-theme="dark">暗い</button>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>原稿の設定<small>印刷所の入稿ガイドに合わせてください</small></h2>
+    <div class="settings">
+      <div>
+        <div class="opt-title">仕上がりサイズ</div>
+        <div class="seg" id="seg-size"></div>
+        <div class="inline" id="customSizeWrap">
+          <label>幅 <input type="number" id="customW" min="50" max="500" step="1"> mm</label>
+          <label>高さ <input type="number" id="customH" min="50" max="500" step="1"> mm</label>
+          <small class="hint">新書など、印刷所によってサイズが違う本は<br>入稿案内の仕上がりサイズを入れてください。</small>
+        </div>
+        <div class="opt-title">入稿の形式</div>
+        <div class="seg" id="seg-tombo"></div>
+        <div class="inline">
+          <label>塗り足し <input type="number" id="bleed" min="0" max="20" step="0.5"> mm</label>
+          <label>安全線（仕上がりから内側） <input type="number" id="safe" min="0" max="30" step="0.5"> mm</label>
+        </div>
+      </div>
+      <div>
+        <div class="opt-title">原稿の種類</div>
+        <div class="seg" id="seg-kind"></div>
+        <div class="inline">
+          <label>解像度 <input type="number" id="dpi" min="72" max="2400" step="1"> dpi</label>
+        </div>
+        <p class="hint" id="expected"></p>
+        <label class="check"><input type="checkbox" id="checkPages"><span>本文としてページ数（4の倍数）をチェックする</span></label>
+      </div>
+      <div>
+        <div class="opt-title">綴じ方</div>
+        <div class="seg" id="seg-binding"></div>
+        <div class="inline">
+          <label>最初のファイルのノンブル <input type="number" id="startPage" min="1" max="999" step="1"></label>
+        </div>
+        <p class="hint">ファイル名の順番でページを数えて、左右どちらのページかを表示します。</p>
+      </div>
+      <div>
+        <div class="opt-title">サムネイル・拡大プレビューの表示</div>
+        <label class="check"><input type="checkbox" id="tintOutside"><span>安全線の外側に色を付ける</span></label>
+        <label class="check"><input type="checkbox" id="gutterShade"><span>ノド側に影を付ける</span></label>
+        <div class="opt-title" style="margin-top:10px;">成人向けの本</div>
+        <label class="check"><input type="checkbox" id="adult"><span>修正の確認モードを使う</span></label>
+        <p class="hint">1ページずつ大きく表示して、修正の抜けを目で確認していくモードです（自動で判定はしません）。修正の基準は印刷所・イベントによって違うので、それぞれのガイドラインを確認してください。</p>
+        <div class="inline"><label>影の幅（仕上がり線から） <input type="number" id="gutter" min="0" max="60" step="1"> mm</label></div>
+        <p class="hint">影の幅の目安：中綴じ（〜32ページ）5〜8mm／無線綴じ 〜40ページ 10mm・〜100ページ 15mm・100ページ超 20mm。厚い本ほどノドの奥が見えにくくなります。印刷所に案内があれば、そちらに合わせてください。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>原稿を読み込む</h2>
+    <label class="drop" id="drop" for="fileInput" tabindex="0">
+      <strong>ここに原稿をドラッグ＆ドロップ</strong>
+      <span>またはクリックしてファイルを選択（PNG・PSD／複数選択できます）</span>
+    </label>
+    <input type="file" id="fileInput" accept=".png,.psd,.psb,.jpg,.jpeg,image/png,image/jpeg" multiple>
+    <p class="safe-note">原稿ファイルは、お使いのパソコンの中だけで読み込みます。インターネット上に送られることはありません。</p>
+    <div class="progress" id="progress" aria-live="polite"></div>
+  </section>
+
+  <section class="card" id="resultsCard">
+    <h2>チェック結果</h2>
+    <div class="summary" id="summary"></div>
+    <ul class="batch" id="batch"></ul>
+    <div class="actions">
+      <button type="button" class="ghost" data-filter="all" aria-pressed="true">すべて</button>
+      <button type="button" class="ghost" data-filter="problem" aria-pressed="false">注意・エラーだけ</button>
+      <button type="button" class="censor-start" id="censorStart" hidden>修正の確認を始める</button>
+      <button type="button" class="ghost" id="copyBtn">結果をテキストでコピー</button>
+      <button type="button" class="ghost" id="clearBtn">結果をクリア</button>
+    </div>
+    <p class="legend">サムネイルの線：<i style="border-top:2px solid #2f7fd8"></i>仕上がり線<i style="border-top:2px dashed #e08a00"></i>安全線<i style="border-top:2px solid #e03030"></i>色が付いている範囲<i style="border-top:6px solid rgba(255,140,0,0.35)"></i>安全線の外<i style="border-top:6px solid rgba(0,0,0,0.4)"></i>ノド側の影</p>
+    <div class="results" id="results"></div>
+  </section>
+
+  <section class="card">
+    <h2>安心してお使いいただくために</h2>
+    <ul class="safe-list">
+      <li>原稿ファイルは、お使いのパソコンの中だけで読み込みます。どこかのサーバーに送ったり、保存したりすることはありません。</li>
+      <li>ネットにつながっていなくても、チェックはそのまま使えます。</li>
+      <li>このツールの制作にはAI（Claude）を使用しています。ツール自体にAIは入っていません。原稿をAIに読み込ませることもありません。</li>
+      <li>ツールが覚えておくのは、本のサイズや綴じ方などの設定だけです。原稿の中身は、ページを閉じると残りません。</li>
+    </ul>
+  </section>
+</main>
+
+<div class="viewer fit" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="viewerTitle">
+  <div class="viewer-bar">
+    <button type="button" id="vPrev">‹ 前</button>
+    <div class="title"><strong id="viewerTitle"></strong><span id="viewerMeta"></span></div>
+    <button type="button" id="vTrim" aria-pressed="false" title="仕上がり線の外（断ち切られる部分）を隠して、製本後に見える範囲だけを表示します">仕上がりで見る</button>
+    <button type="button" id="vZoom">拡大表示</button>
+    <button type="button" id="vCensor" class="ok-next" hidden aria-pressed="false">修正OK・次へ</button>
+    <button type="button" id="vNext">次 ›</button>
+    <button type="button" id="vClose">閉じる</button>
+  </div>
+  <div class="viewer-body"><canvas id="viewerCanvas"></canvas></div>
+  <p class="viewer-note">細かいところは、元データ（CLIP STUDIO・Photoshopなど）で確認してください。</p>
+</div>
+
+<footer>
+  <p class="support" id="support"></p>
+  <p>サムネイルを押すと拡大して見られます（細かいところは元データで確認してください）。大きなPSDは、画像を統合して書き出したもののほうが軽く読み込めます。チェック結果は目安です。最終的には印刷所の入稿ガイドに従ってください。</p>
+  <p id="credit"></p>
+</footer>
+
+<script>
+// ===== 公開するときに書き換える設定 =====
+const SUPPORT_URL = "";   // 例: "https://ofuse.me/〇〇"（空なら表示しません）
+const SUPPORT_TEXT = "このツールが役に立ったら、応援してもらえると嬉しいです";
+const CREDIT_TEXT = "";   // 例: "制作：〇〇"（空なら表示しません）
+const NOTE_URL = "";      // 例: "https://note.com/〇〇/n/xxxx"（空なら表示しません）
+const NOTE_TEXT = "使い方・作った人について（note）";
+// ======================================
+
+const STORAGE_KEY = "preflight-checker-v1";
+const SIZES = { A4: [210, 297], B5: [182, 257], A5: [148, 210], B6: [128, 182], A6: [105, 148] };
+const OPTIONS = {
+  size: [["A4", "A4"], ["B5", "B5"], ["A5", "A5"], ["B6", "B6"], ["A6", "文庫（A6）"], ["custom", "サイズを指定"]],
+  kind: [["gray", "モノクロ（グレースケール）"], ["mono2", "モノクロ（2階調）"], ["color", "カラー"]],
+  binding: [["right", "右綴じ"], ["left", "左綴じ"]],
+  tombo: [["none", "トンボなしで入稿"], ["with", "トンボ付きで入稿"]]
+};
+const DEFAULT_DPI = { gray: 600, mono2: 600, color: 350 };
+
+let cfg = loadCfg();
+function defaults() { return { size: "A5", customW: 148, customH: 210, bleed: 3, safe: 5, kind: "gray", dpi: 600, checkPages: true,
+  binding: "right", startPage: 1, gutter: 10, tintOutside: true, gutterShade: true, adult: false, tombo: "none" }; }
+function loadCfg() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const c = Object.assign(defaults(), JSON.parse(raw));
+      // 以前の「新書」（103×182mm）を選んでいた人は、同じサイズの「サイズを指定」に切り替える
+      if (c.size === "shinsho") { c.size = "custom"; c.customW = 103; c.customH = 182; }
+      if (c.size !== "custom" && !SIZES[c.size]) c.size = "A5";
+      return c;
+    }
+  } catch (e) {}
+  return defaults();
+}
+function saveCfg() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); } catch (e) {} }
+
+const $ = id => document.getElementById(id);
+
+// ---------- 設定フォーム ----------
+function renderSeg(key) {
+  const box = $("seg-" + key);
+  box.innerHTML = "";
+  OPTIONS[key].forEach(([val, text], i) => {
+    const input = document.createElement("input");
+    input.type = "radio"; input.name = key; input.id = "opt-" + key + "-" + i; input.value = val;
+    input.checked = cfg[key] === val;
+    const lab = document.createElement("label");
+    lab.htmlFor = input.id; lab.textContent = text;
+    input.addEventListener("change", () => {
+      cfg[key] = val;
+      if (key === "kind") { cfg.dpi = DEFAULT_DPI[val]; $("dpi").value = cfg.dpi; }
+      cfgChanged();
+    });
+    box.appendChild(input); box.appendChild(lab);
+  });
+}
+function bindNum(id) {
+  const el = $(id);
+  el.value = cfg[id];
+  el.addEventListener("input", () => { const v = parseFloat(el.value); if (!isNaN(v) && v >= 0) { cfg[id] = v; cfgChanged(); } });
+}
+function trimSize() { return cfg.size === "custom" ? [cfg.customW, cfg.customH] : SIZES[cfg.size]; }
+function px(mm) { return Math.round(mm / 25.4 * cfg.dpi); }
+function syncExpected() {
+  $("customSizeWrap").style.display = cfg.size === "custom" ? "flex" : "none";
+  const [tw, th] = trimSize();
+  const fw = tw + cfg.bleed * 2, fh = th + cfg.bleed * 2;
+  $("expected").textContent = "書き出しサイズの目安：" + px(fw) + " × " + px(fh) + " px（" + fw + " × " + fh + " mm・" + cfg.dpi + "dpi）／見開きなら " + px(tw * 2 + cfg.bleed * 2) + " × " + px(fh) + " px" + (cfg.tombo === "with" ? "。トンボ付きの場合は、この外側にトンボ用の余白が付きます。" : "");
+}
+let recheckTimer = null;
+function cfgChanged() {
+  saveCfg(); syncExpected();
+  clearTimeout(recheckTimer);
+  if (analyzed.length) recheckTimer = setTimeout(() => { analyzed.forEach(r => evaluate(r)); renderResults(); if (!$("viewer").hidden) drawViewer(); }, 200);
+}
+Object.keys(OPTIONS).forEach(renderSeg);
+["customW", "customH", "bleed", "safe", "dpi", "startPage", "gutter"].forEach(bindNum);
+["checkPages", "tintOutside", "gutterShade", "adult"].forEach(id => {
+  $(id).checked = cfg[id];
+  $(id).addEventListener("change", () => { cfg[id] = $(id).checked; cfgChanged(); });
+});
+syncExpected();
+
+// ---------- ファイル読み込み ----------
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("fileInput").click(); } });
+$("fileInput").addEventListener("change", e => { if (e.target.files.length) handleFiles(e.target.files); e.target.value = ""; });
+
+let analyzed = [];
+let skippedFiles = [];
+let busy = false;
+const SUPPORTED = /\.(png|psd|psb|jpe?g)$/i;
+// 処理のすき間を作る道具。setTimeout は別のタブを見ていると大きく遅らされるので、
+// 遅らされにくい MessageChannel を使う
+const yieldChan = new MessageChannel(), yieldQueue = [];
+yieldChan.port1.onmessage = () => { const r = yieldQueue.shift(); if (r) r(); };
+const tick = () => new Promise(r => { yieldQueue.push(r); yieldChan.port2.postMessage(0); });
+// 画面の表示を更新してから次へ進む（重い処理の前に、進み具合を確実に見せる）
+// 別のタブを見ているときは画面の更新が止まるので、待たずに先へ進む
+const paintTick = () => document.hidden ? tick() : new Promise(r => requestAnimationFrame(() => tick().then(r)));
+const BASE_TITLE = document.title;
+
+// 進み具合の表示（くるくる回る印＋何枚目か＋バー）
+function showProgress(i, n, name) {
+  const el = $("progress");
+  el.className = "progress busy";
+  el.textContent = "";
+  const sp = document.createElement("div"); sp.className = "spinner";
+  const main = document.createElement("div"); main.className = "p-main";
+  const t = document.createElement("div"); t.className = "p-title";
+  t.textContent = "チェック中… " + i + " / " + n + " 枚目";
+  document.title = "（" + i + "/" + n + "）" + BASE_TITLE; // タブにも進み具合を出す
+  const f = document.createElement("div"); f.className = "p-file";
+  f.textContent = name + "（1枚に数秒かかることがあります）";
+  const bar = document.createElement("div"); bar.className = "pbar";
+  const fill = document.createElement("i"); fill.style.width = Math.round((i - 1) / n * 100) + "%";
+  bar.appendChild(fill);
+  main.appendChild(t); main.appendChild(f); main.appendChild(bar);
+  el.appendChild(sp); el.appendChild(main);
+  const drop = document.querySelector(".drop");
+  if (drop) drop.classList.add("busy");
+}
+function showMessage(text, done) {
+  document.title = (done ? "✓ " : "") + BASE_TITLE;
+  const el = $("progress");
+  el.className = "progress" + (done ? " done" : "");
+  el.textContent = text;
+  const drop = document.querySelector(".drop");
+  if (drop) drop.classList.remove("busy");
+}
+
+async function handleFiles(fileList) {
+  if (busy) return;
+  busy = true;
+  const all = Array.from(fileList);
+  // PNG・PSD（とJPG）以外は読み込まずに、名前だけ控えておく（隠しファイルは無視）
+  all.filter(f => !SUPPORTED.test(f.name) && f.name.charAt(0) !== ".").forEach(f => { if (skippedFiles.indexOf(f.name) < 0) skippedFiles.push(f.name); });
+  const files = all.filter(f => SUPPORTED.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+  if (!files.length) {
+    busy = false;
+    showMessage("読み込めるファイルがありませんでした（PNG・PSDで書き出したファイルを入れてください）。");
+    if (analyzed.length || skippedFiles.length) renderResults();
+    return;
+  }
+  for (let i = 0; i < files.length; i++) {
+    showProgress(i + 1, files.length, files[i].name);
+    await paintTick();
+    let r;
+    try { r = await analyzeFile(files[i]); }
+    catch (e) { r = { name: files[i].name, fatal: "読み込めませんでした（" + (e && e.message ? e.message : e) + "）" }; }
+    analyzed.filter(x => x.name === r.name).forEach(freeResult);
+    analyzed = analyzed.filter(x => x.name !== r.name);
+    analyzed.push(r);
+  }
+  analyzed.sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+  analyzed.forEach(r => evaluate(r));
+  showMessage("✓ " + files.length + "件チェックしました。ファイルを追加でドロップすると、結果に足されます。" + (skippedFiles.length ? "（PNG・PSD以外のファイルは読み込んでいません）" : ""), true);
+  busy = false;
+  renderResults();
+}
+
+async function analyzeFile(file) {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (ext === "psd" || ext === "psb") return analyzePsdFile(file);
+  if (ext === "png" || ext === "jpg" || ext === "jpeg") return analyzeImageFile(file, ext);
+  return { name: file.name, fatal: "この形式には対応していません（PNG・PSDで書き出してください）" };
+}
+
+// ---------- PNG / JPG ----------
+function readPngInfo(buf) {
+  const dv = new DataView(buf);
+  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let i = 0; i < 8; i++) if (dv.getUint8(i) !== sig[i]) return null;
+  const info = { dpi: null };
+  let p = 8;
+  while (p + 8 <= dv.byteLength) {
+    const len = dv.getUint32(p);
+    const type = String.fromCharCode(dv.getUint8(p + 4), dv.getUint8(p + 5), dv.getUint8(p + 6), dv.getUint8(p + 7));
+    const d = p + 8;
+    if (type === "IHDR") { info.width = dv.getUint32(d); info.height = dv.getUint32(d + 4); info.bitDepth = dv.getUint8(d + 8); info.colorType = dv.getUint8(d + 9); }
+    else if (type === "pHYs") { const ppu = dv.getUint32(d); if (dv.getUint8(d + 8) === 1) info.dpi = ppu * 0.0254; }
+    else if (type === "IDAT" || type === "IEND") break;
+    p = d + len + 4;
+  }
+  return info;
+}
+function readJpegDpi(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint16(0) !== 0xFFD8) return null;
+  let p = 2;
+  while (p + 4 < dv.byteLength) {
+    if (dv.getUint8(p) !== 0xFF) break;
+    const marker = dv.getUint8(p + 1), len = dv.getUint16(p + 2);
+    if (marker === 0xE0 && dv.getUint32(p + 4) === 0x4A464946) { // JFIF
+      const unit = dv.getUint8(p + 11), x = dv.getUint16(p + 12);
+      if (unit === 1) return x; if (unit === 2) return x * 2.54; return null;
+    }
+    if (marker === 0xDA) break;
+    p += 2 + len;
+  }
+  return null;
+}
+
+async function analyzeImageFile(file, ext) {
+  const head = await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer();
+  const r = { name: file.name, format: ext === "png" ? "PNG" : "JPG", layers: null };
+  if (ext === "png") {
+    const info = readPngInfo(head);
+    if (!info) throw new Error("PNGとして読めません");
+    r.dpiMeta = info.dpi;
+    const ct = info.colorType;
+    r.modeKey = (ct === 0 || ct === 4) ? (info.bitDepth === 1 ? "bitmap" : "gray") : ct === 3 ? "indexed" : "rgb";
+    r.depth = info.bitDepth;
+  } else {
+    r.dpiMeta = readJpegDpi(head);
+    r.modeKey = "rgb"; r.depth = 8;
+  }
+  const bmp = await createImageBitmap(file, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  r.width = bmp.width; r.height = bmp.height;
+  const c = document.createElement("canvas");
+  c.width = bmp.width; c.height = bmp.height;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  const data = ctx.getImageData(0, 0, c.width, c.height).data;
+  r.stats = statsRGBA(data, c.width, c.height);
+  if (r.modeKey === "indexed") r.modeKey = r.stats.colored ? "indexed" : "indexed-gray";
+  const W0 = c.width;
+  const pngPaint = boxPaint(c.width, c.height, (x, y, out) => {
+    const i = (y * W0 + x) * 4, a = data[i + 3] / 255; // 透明部分は白として見せる
+    out[0] = data[i] * a + 255 * (1 - a); out[1] = data[i + 1] * a + 255 * (1 - a); out[2] = data[i + 2] * a + 255 * (1 - a);
+  });
+  r.thumb = makeThumb(pngPaint, bmp.width, bmp.height);
+  r.preview = await makePreview(pngPaint, bmp.width, bmp.height);
+  bmp.close && bmp.close();
+  c.width = c.height = 0;
+  return r;
+}
+
+const WHITE = 245, BLACK = 10, TOL = 10;
+function statsRGBA(d, w, h) {
+  let colored = 0, gray = 0, trans = 0, ink = 0;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0, i = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, i += 4) {
+      const a = d[i + 3];
+      if (a < 255) { trans++; if (a === 0) continue; }
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      if (mx - mn > TOL) {
+        colored++; ink++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      } else {
+        const v = (r + g + b) / 3;
+        if (v < WHITE) ink++;
+        if (v > BLACK && v < WHITE) gray++;
+      }
+    }
+  }
+  return { total: w * h, colored, gray, trans, ink, bbox: colored ? [x0, y0, x1, y1] : null };
+}
+
+// ---------- PSD ----------
+async function analyzePsdFile(file) {
+  const buf = await file.arrayBuffer();
+  const info = parsePsd(buf);
+  const r = { name: file.name, format: info.version === 2 ? "PSB" : "PSD", width: info.width, height: info.height,
+    dpiMeta: info.dpi, layers: info.layers, depth: info.depth };
+  const MODE = { 0: "bitmap", 1: "gray", 2: "indexed", 3: "rgb", 4: "cmyk", 7: "multichannel", 8: "duotone", 9: "lab" };
+  r.modeKey = MODE[info.mode] || "other";
+  const need = { bitmap: 1, gray: 1, rgb: 3, cmyk: 4 }[r.modeKey];
+  if (!need) { r.pixelNote = "このカラーモードは中身のチェックに対応していません"; return r; }
+  if (info.depth === 32) { r.pixelNote = "32bit画像は中身のチェックに対応していません"; return r; }
+  if (info.compression > 1) { r.pixelNote = "この圧縮形式（ZIP）の統合画像は読めませんでした"; return r; }
+  await tick();
+  const { planes, rowBytes } = decodePlanes(info, need);
+  const sample = makeSampler(r.modeKey, info.depth, planes, rowBytes);
+  r.stats = statsSampler(sample, info.width, info.height, r.modeKey);
+  const paint = boxPaint(info.width, info.height, (x, y, out) => {
+    const rgb = sample(x, y).rgb;
+    out[0] = rgb[0]; out[1] = rgb[1]; out[2] = rgb[2];
+  });
+  r.thumb = makeThumb(paint, info.width, info.height);
+  await tick();
+  r.preview = await makePreview(paint, info.width, info.height);
+  return r;
+}
+
+function parsePsd(buf) {
+  const dv = new DataView(buf);
+  const str = (p, n) => { let s = ""; for (let i = 0; i < n; i++) s += String.fromCharCode(dv.getUint8(p + i)); return s; };
+  const u64 = p => dv.getUint32(p) * 4294967296 + dv.getUint32(p + 4);
+  if (str(0, 4) !== "8BPS") throw new Error("PSDとして読めません");
+  const version = dv.getUint16(4);
+  const big = version === 2;
+  const channels = dv.getUint16(12), height = dv.getUint32(14), width = dv.getUint32(18), depth = dv.getUint16(22), mode = dv.getUint16(24);
+  let p = 26;
+  p += 4 + dv.getUint32(p); // カラーモードデータ
+  const irLen = dv.getUint32(p); p += 4;
+  const irEnd = p + irLen;
+  let dpi = null;
+  while (p + 12 <= irEnd) {
+    const id = dv.getUint16(p + 4);
+    const nameLen = dv.getUint8(p + 6);
+    let q = p + 7 + nameLen;
+    if ((1 + nameLen) % 2) q++;
+    const size = dv.getUint32(q); q += 4;
+    if (id === 0x03ED && size >= 16) {
+      const res = dv.getUint32(q) / 65536, unit = dv.getUint16(q + 4);
+      dpi = unit === 2 ? res * 2.54 : res;
+    }
+    p = q + size + (size % 2);
+  }
+  p = irEnd;
+  // レイヤーとマスク情報
+  const lmLen = big ? u64(p) : dv.getUint32(p);
+  p += big ? 8 : 4;
+  const lmEnd = p + lmLen;
+  let layers = 0;
+  if (lmLen > 0) {
+    const liLen = big ? u64(p) : dv.getUint32(p);
+    const liStart = p + (big ? 8 : 4);
+    if (liLen >= 2) layers = Math.abs(dv.getInt16(liStart));
+    let q = liStart + liLen;
+    if (q + 4 <= lmEnd) {
+      q += 4 + dv.getUint32(q); // グローバルレイヤーマスク
+      const LONG = ["LMsk", "Lr16", "Lr32", "Layr", "Mt16", "Mt32", "Mtrn", "Alph", "FMsk", "lnk2", "FEid", "FXid", "PxSD"];
+      while (q + 12 <= lmEnd) {
+        const s = str(q, 4);
+        if (s !== "8BIM" && s !== "8B64") break;
+        const key = str(q + 4, 4);
+        const long = big && LONG.indexOf(key) >= 0;
+        const len = long ? u64(q + 8) : dv.getUint32(q + 8);
+        const hdr = long ? 16 : 12;
+        if ((key === "Lr16" || key === "Lr32" || key === "Layr") && layers === 0 && len >= 2) layers = Math.abs(dv.getInt16(q + hdr));
+        q += hdr + len;
+      }
+    }
+  }
+  p = lmEnd;
+  const compression = dv.getUint16(p); p += 2;
+  return { buf, dv, version, big, channels, width, height, depth, mode, dpi, layers, compression, dataOffset: p };
+}
+
+function decodePlanes(info, nPlanes) {
+  const { buf, dv, width: w, height: h, depth, channels, compression, dataOffset, big } = info;
+  const rowBytes = depth === 1 ? Math.ceil(w / 8) : w * (depth / 8);
+  const src = new Uint8Array(buf);
+  const planes = [];
+  if (compression === 0) {
+    let p = dataOffset;
+    for (let c = 0; c < nPlanes; c++) { planes.push(src.subarray(p, p + rowBytes * h)); p += rowBytes * h; }
+  } else {
+    const cs = big ? 4 : 2;
+    const countsStart = dataOffset;
+    let p = dataOffset + channels * h * cs;
+    for (let c = 0; c < nPlanes; c++) {
+      const out = new Uint8Array(rowBytes * h);
+      for (let y = 0; y < h; y++) {
+        const idx = c * h + y;
+        const n = cs === 2 ? dv.getUint16(countsStart + idx * 2) : dv.getUint32(countsStart + idx * 4);
+        unpackBits(src, p, n, out, y * rowBytes, rowBytes);
+        p += n;
+      }
+      planes.push(out);
+    }
+  }
+  return { planes, rowBytes };
+}
+function unpackBits(src, sp, n, dst, dp, len) {
+  const end = sp + n, dEnd = dp + len;
+  let d = dp;
+  while (sp < end && d < dEnd) {
+    const b = src[sp++];
+    if (b < 128) {
+      const cnt = Math.min(b + 1, dEnd - d);
+      dst.set(src.subarray(sp, sp + cnt), d);
+      sp += b + 1; d += cnt;
+    } else if (b > 128) {
+      const cnt = Math.min(257 - b, dEnd - d);
+      dst.fill(src[sp++], d, d + cnt);
+      d += cnt;
+    }
+  }
+}
+function makeSampler(modeKey, depth, planes, rowBytes) {
+  const step = depth === 16 ? 2 : 1;
+  const get = (pl, x, y) => pl[y * rowBytes + x * step];
+  if (modeKey === "bitmap") {
+    const pl = planes[0];
+    return (x, y) => { const black = (pl[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1; const v = black ? 0 : 255; return { v, colored: false, rgb: [v, v, v] }; };
+  }
+  if (modeKey === "gray") {
+    const pl = planes[0];
+    return (x, y) => { const v = get(pl, x, y); return { v, colored: false, rgb: [v, v, v] }; };
+  }
+  if (modeKey === "rgb") {
+    const [R, G, B] = planes;
+    return (x, y) => {
+      const r = get(R, x, y), g = get(G, x, y), b = get(B, x, y);
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      return { v: (r + g + b) / 3, colored: mx - mn > TOL, rgb: [r, g, b] };
+    };
+  }
+  // CMYK（PSDでは 255＝インクなし で保存されている）
+  const [C, M, Y, K] = planes;
+  return (x, y) => {
+    const c = 255 - get(C, x, y), m = 255 - get(M, x, y), yy = 255 - get(Y, x, y), k = 255 - get(K, x, y);
+    const cmy = Math.max(c, m, yy);
+    const rgb = [255 - Math.min(255, c + k), 255 - Math.min(255, m + k), 255 - Math.min(255, yy + k)];
+    return { v: 255 - Math.min(255, k + cmy), colored: cmy > TOL, rgb };
+  };
+}
+function statsSampler(sample, w, h) {
+  let colored = 0, gray = 0, ink = 0;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const s = sample(x, y);
+      if (s.colored) {
+        colored++; ink++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      } else {
+        if (s.v < WHITE) ink++;
+        if (s.v > BLACK && s.v < WHITE) gray++;
+      }
+    }
+  }
+  return { total: w * h, colored, gray, trans: 0, ink, bbox: colored ? [x0, y0, x1, y1] : null };
+}
+
+// 縮小するとき、1つの点だけ拾うのではなく、その範囲の色を平均する
+// （2階調の網トーンが縞模様やザラザラにならず、なめらかなグレーに見える）
+const TONE_SMOOTH = 2.2; // 平均する範囲の広さ（1＝縮小した1ピクセル分。大きいほど網トーンがなめらかになる）
+function boxPaint(w, h, read) {
+  return (tc, tw, th) => {
+    const img = tc.createImageData(tw, th), d = img.data;
+    const sx = w / tw, sy = h / th;
+    const f = sx > 1.5 ? TONE_SMOOTH : 1; // ほぼ等倍のときはぼかさない
+    const wx = sx * f, wy = sy * f;        // 平均する範囲（元の原稿のピクセル数）
+    const nx = Math.max(1, Math.min(8, Math.ceil(wx))), ny = Math.max(1, Math.min(8, Math.ceil(wy)));
+    const n = nx * ny, px = [0, 0, 0];
+    const clampX = v => v < 0 ? 0 : v >= w ? w - 1 : v, clampY = v => v < 0 ? 0 : v >= h ? h - 1 : v;
+    // 横方向の拾う位置を先に計算しておく（縮小後のピクセルの中心を真ん中にして広めに拾う）
+    const xs = new Int32Array(tw * nx);
+    for (let tx = 0; tx < tw; tx++) {
+      const cx = (tx + 0.5) * sx;
+      for (let k = 0; k < nx; k++) xs[tx * nx + k] = clampX(Math.floor(cx - wx / 2 + (k + 0.5) * wx / nx));
+    }
+    const ys = new Int32Array(ny);
+    for (let ty = 0, i = 0; ty < th; ty++) {
+      const cy = (ty + 0.5) * sy;
+      for (let k = 0; k < ny; k++) ys[k] = clampY(Math.floor(cy - wy / 2 + (k + 0.5) * wy / ny));
+      for (let tx = 0; tx < tw; tx++, i += 4) {
+        let r = 0, g = 0, b = 0;
+        for (let j = 0; j < ny; j++) {
+          const y = ys[j];
+          for (let k = 0; k < nx; k++) { read(xs[tx * nx + k], y, px); r += px[0]; g += px[1]; b += px[2]; }
+        }
+        d[i] = r / n; d[i + 1] = g / n; d[i + 2] = b / n; d[i + 3] = 255;
+      }
+    }
+    tc.putImageData(img, 0, 0);
+  };
+}
+
+function makeThumb(draw, w, h) {
+  const tw = 240, th = Math.max(1, Math.round(h * tw / w));
+  const c = document.createElement("canvas");
+  c.width = tw; c.height = th;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, tw, th);
+  draw(ctx, tw, th);
+  return c;
+}
+
+// 拡大プレビュー用：縦1600px前後に縮小して、JPEGで持っておく（メモリ節約）
+const PREV_H = 1600, PREV_MAX_W = 2600;
+async function makePreview(draw, w, h) {
+  const s = Math.min(1, PREV_H / h, PREV_MAX_W / w);
+  const pw = Math.max(1, Math.round(w * s)), ph = Math.max(1, Math.round(h * s));
+  const c = document.createElement("canvas");
+  c.width = pw; c.height = ph;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, pw, ph);
+  draw(ctx, pw, ph);
+  const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.86));
+  c.width = c.height = 0;
+  return blob ? { url: URL.createObjectURL(blob), w: pw, h: ph } : null;
+}
+function freeResult(r) { if (r.preview && r.preview.url) URL.revokeObjectURL(r.preview.url); r.preview = null; r.previewImg = null; }
+
+// ---------- ページの左右 ----------
+function sideOf(n) {
+  const odd = n % 2 === 1;
+  if (cfg.binding === "right") return odd ? "left" : "right"; // 右綴じは奇数ページが左
+  return odd ? "right" : "left";                               // 左綴じは奇数ページが右
+}
+function assignPages() {
+  let n = Math.max(1, Math.round(cfg.startPage || 1));
+  analyzed.forEach(r => {
+    if (r.guides && r.guides.spread) { r.page = n; r.pageEnd = n + 1; r.side = "spread"; n += 2; }
+    else { r.page = n; r.pageEnd = n; r.side = sideOf(n); n += 1; }
+  });
+}
+function pageLabel(r) {
+  if (r.side === "spread") return "p." + r.page + "–" + r.pageEnd + "・見開き";
+  return "p." + r.page + "・" + (r.side === "left" ? "左" : "右") + "ページ";
+}
+
+// ---------- 判定 ----------
+const MODE_LABEL = { bitmap: "モノクロ2階調", gray: "グレースケール", rgb: "RGB", cmyk: "CMYK", indexed: "インデックスカラー", "indexed-gray": "インデックスカラー", multichannel: "マルチチャンネル", duotone: "ダブルトーン", lab: "Lab", other: "不明" };
+const near = (a, b, tol) => Math.abs(a - b) / b <= (tol || 0.01);
+
+function evaluate(r) {
+  const out = [];
+  const add = (level, text) => out.push({ level, text });
+  r.guides = null;
+  if (r.fatal) { add("error", r.fatal); r.issues = out; r.level = "error"; return; }
+
+  const [tw, th] = trimSize();
+  const b = cfg.bleed, dpi = cfg.dpi;
+  const full = [tw + b * 2, th + b * 2], spread = [tw * 2 + b * 2, th + b * 2];
+  const w = r.width, h = r.height;
+  const P = mm => mm / 25.4 * dpi;
+
+  // 形式
+  if (r.format === "JPG") add("warn", "JPGは画質が劣化するため、入稿できない印刷所が多いです。PNGかPSDで書き出すのがおすすめです。");
+
+  // サイズ
+  // 原稿の大きさ（ピクセル数）と解像度から、実際の大きさ（mm）を出して、設定と比べるだけのシンプルな判定。
+  // トンボ付きの原稿は、仕上がりが原稿の真ん中にあるものとして線を引く。
+  const k = dpi / 25.4;
+  const metaSame = r.dpiMeta != null && Math.abs(r.dpiMeta - dpi) <= 1.5;
+  const mmText = () => { const d = r.dpiMeta || dpi; return "約" + Math.round(w / d * 25.4) + "×" + Math.round(h / d * 25.4) + "mm"; };
+  // 仕上がり＋塗り足しより一回り大きい（各辺2〜40mm）なら、トンボ用の余白があるとみなす
+  const tomboMargin = m => {
+    const mx = (w - P(m[0])) / 2, my = (h - P(m[1])) / 2;
+    if (mx < P(2) || my < P(2) || mx > P(40) || my > P(40)) return null;
+    return { x: mx / k, y: my / k }; // mm
+  };
+  r.tombo = false;
+  const tomboFound = (t, m, isSpread) => {
+    r.guides = { mmW: m[0], mmH: m[1], spread: isSpread, marginX: t.x, marginY: t.y };
+    if (cfg.tombo === "with") { r.tombo = true; add("ok", "サイズOK（" + (isSpread ? "見開き原稿・" : "") + "トンボ付き・塗り足し込み）"); }
+    else add("warn", "設定のサイズより大きく書き出されています（" + mmText() + "）。トンボが付いているか、別のサイズの原稿かもしれません。入稿の形式が「トンボなし」なら、トンボを付けずに書き出してください。");
+  };
+  const noTomboOk = label => {
+    if (cfg.tombo === "with") add("error", "トンボが付いていません。入稿の形式が「トンボ付き」になっているので、トンボ付きで書き出してください（印刷所の指定がトンボなしなら、設定を切り替えてください）。");
+    else add("ok", label);
+  };
+  const ratio = w / h;
+  const ratioMatch = [[full, false], [spread, true]].find(([m]) => Math.abs(ratio - m[0] / m[1]) / (m[0] / m[1]) < 0.01);
+  let tm;
+  if (near(w, P(full[0])) && near(h, P(full[1]))) { noTomboOk("サイズOK（塗り足し込み）"); r.guides = { mmW: full[0], mmH: full[1], spread: false }; }
+  else if (near(w, P(spread[0])) && near(h, P(spread[1]))) { noTomboOk("サイズOK（見開き原稿・塗り足し込み）"); r.guides = { mmW: spread[0], mmH: spread[1], spread: true }; }
+  else if (near(w, P(tw)) && near(h, P(th))) add("error", "塗り足しがありません（仕上がりサイズぴったりで書き出されています）。");
+  else if (near(w, P(full[1])) && near(h, P(full[0]))) add("warn", "縦と横が逆になっています。");
+  else if (ratioMatch && !metaSame && !(r.dpiMeta == null && cfg.tombo === "with")) {
+    // 縦横の比率は合っていて、ファイルの解像度が指定と違う＝解像度の問題
+    const m = ratioMatch[0], eff = w / (m[0] / 25.4);
+    r.guides = { mmW: m[0], mmH: m[1], spread: ratioMatch[1] };
+    if (eff < dpi * 0.98) add("error", "解像度が足りません（約" + Math.round(eff) + "dpi相当・指定は" + dpi + "dpi）。ピクセル数が少ない状態で書き出されています。");
+    else add("warn", "指定より大きいサイズです（約" + Math.round(eff) + "dpi相当）。印刷所の指定解像度で書き出すと、データが軽くなります。");
+  }
+  else if ((tm = tomboMargin(full)) != null) tomboFound(tm, full, false);
+  else if ((tm = tomboMargin(spread)) != null) tomboFound(tm, spread, true);
+  else if (w < P(full[0]) - 2 || h < P(full[1]) - 2) add("error", "塗り足しが足りないか、設定のサイズより小さく書き出されています（" + mmText() + "／設定は塗り足し込みで" + full[0] + "×" + full[1] + "mm）。");
+  else add("warn", "設定のサイズと違うかもしれません（" + mmText() + "／設定は塗り足し込みで" + full[0] + "×" + full[1] + "mm）。別のサイズで作った原稿が混ざっていないか確認してください。");
+
+  // 解像度の情報
+  if (r.dpiMeta == null) add("info", "解像度の情報が入っていません（ピクセル数で判定しています）。");
+  else if (Math.abs(r.dpiMeta - dpi) > 1.5) add("warn", "解像度の設定値が" + Math.round(r.dpiMeta) + "dpiになっています（指定は" + dpi + "dpi）。ピクセル数が合っていれば印刷には影響しないことが多いですが、印刷所のチェックで確認されることがあります。");
+
+  // レイヤー（PSD）
+  if (r.layers != null) {
+    if (r.layers > 1) add("error", "レイヤーが" + r.layers + "枚残っています。画像を統合してから書き出してください。");
+    else if (r.layers === 1) add("warn", "レイヤーが1枚残っています（背景になっていません）。印刷所が「画像を統合」と指定している場合は統合してください。");
+    else add("ok", "レイヤーは統合されています");
+  }
+
+  // 16bit
+  if (r.depth === 16) add("info", "16bitで保存されています。印刷所によっては8bitを指定されることがあります。");
+
+  // カラーモードと中身
+  const mode = r.modeKey, label = MODE_LABEL[mode] || mode;
+  const s = r.stats;
+  if (!s) {
+    if (r.pixelNote) add("info", r.pixelNote + "（カラーモード：" + label + "）");
+  } else {
+    if (cfg.kind === "gray" || cfg.kind === "mono2") {
+      if (s.colored) {
+        add("error", "色が付いている部分があります（" + s.colored.toLocaleString() + "ピクセル）。サムネイルの赤枠のあたりを確認してください。" + (mode === "cmyk" ? "CMYのインクが乗っています。" : ""));
+      }
+      if (mode === "rgb" || mode === "cmyk" || mode === "indexed" || mode === "indexed-gray") {
+        add(s.colored ? "info" : "warn", "カラーモードが" + label + "です。モノクロ原稿は" + (cfg.kind === "mono2" ? "「モノクロ2階調」か「グレースケール」" : "「グレースケール」") + "で書き出してください。");
+      }
+      if (cfg.kind === "mono2") {
+        if (mode === "bitmap") add("ok", "カラーモードOK（モノクロ2階調）");
+        else if (s.gray) add("warn", "グレーの部分があります（全体の約" + pct(s.gray, s.total) + "）。2階調で入稿する場合、グレーは網点にならず消えたり潰れたりすることがあります。トーン化・2階調化を確認してください。");
+        else if (!s.colored) add("ok", "中身は白と黒だけです" + (mode === "gray" ? "（書き出し設定を「モノクロ2階調」にすると、より確実です）" : ""));
+      } else if ((mode === "gray" || mode === "bitmap") && !s.colored) {
+        add("ok", "カラーモードOK（" + label + "）");
+      }
+    } else {
+      if (mode === "gray" || mode === "bitmap") add("warn", "カラー原稿ですが、" + label + "で書き出されています。");
+      else if (mode === "rgb") add("info", "RGBで書き出されています。印刷所がRGB入稿に対応しているか確認してください（CMYK指定の印刷所もあります）。");
+      else if (mode === "cmyk") add("ok", "カラーモードOK（CMYK）");
+      else add("warn", "カラーモードが" + label + "です。RGBかCMYKで書き出してください。");
+    }
+    if (s.trans) add("warn", "透明な部分があります（全体の約" + pct(s.trans, s.total) + "）。背景を白にしてから書き出すのがおすすめです。");
+    if (s.ink === 0) add("warn", "白紙のページのようです。意図した白紙なら問題ありません。");
+  }
+
+  r.issues = out;
+  r.level = out.some(o => o.level === "error") ? "error" : out.some(o => o.level === "warn") ? "warn" : "ok";
+}
+function pct(a, b) { const v = a / b * 100; return (v < 0.1 ? "0.1%未満" : v.toFixed(1) + "%"); }
+
+function batchChecks() {
+  const out = [];
+  const add = (level, text) => out.push({ level, text });
+  if (skippedFiles.length) add("info", "読み込まなかったファイル：" + (skippedFiles.length > 10 ? skippedFiles.slice(0, 10).join("、") + " ほか" + (skippedFiles.length - 10) + "件" : skippedFiles.join("、")) + "（PNG・PSD以外のため、ページ数にも数えていません）");
+  const ok = analyzed.filter(r => !r.fatal);
+  if (cfg.checkPages) {
+    const pages = ok.reduce((n, r) => n + (r.guides && r.guides.spread ? 2 : 1), 0);
+    if (pages % 4) add("warn", "ページ数が" + pages + "ページです（見開きは2ページとして数えています）。本文は4の倍数にする必要がある印刷所が多いです。あと" + (4 - pages % 4) + "ページで4の倍数になります。");
+    else add("ok", "ページ数は" + pages + "ページ（4の倍数）です");
+  }
+  // 修正の確認状況（成人向けの本のとき）
+  if (cfg.adult) {
+    const targets = analyzed.filter(r => r.preview);
+    const left = targets.filter(r => !r.censorOk);
+    if (!targets.length) {}
+    else if (left.length) add("warn", "修正の確認がまだのページがあります（" + (targets.length - left.length) + " / " + targets.length + "枚確認済み）：" + left.slice(0, 15).map(r => pageLabel(r).split("・")[0]).join("、") + (left.length > 15 ? " ほか" : ""));
+    else add("ok", "全" + targets.length + "枚の修正を目視で確認しました");
+  }
+  // 連番チェック
+  const nums = [];
+  let named = 0;
+  analyzed.forEach(r => {
+    const all = (r.name.replace(/\.[^.]+$/, "").match(/\d+/g) || []).map(Number);
+    if (!all.length) return;
+    named++;
+    const last = all[all.length - 1];
+    // 見開き（例：p05-06）は両方の番号を数える
+    if (r.guides && r.guides.spread && all.length >= 2 && all[all.length - 2] === last - 1) nums.push(last - 1);
+    nums.push(last);
+  });
+  if (nums.length >= 2 && named === analyzed.length) {
+    const seen = {}, dup = [];
+    nums.forEach(n => { if (seen[n]) dup.push(n); seen[n] = true; });
+    const min = Math.min.apply(null, nums), max = Math.max.apply(null, nums), gaps = [];
+    for (let n = min; n <= max; n++) if (!seen[n]) gaps.push(n);
+    if (dup.length) add("warn", "ファイル名の番号が重複しています：" + Array.from(new Set(dup)).join("、"));
+    if (gaps.length) add("warn", "ファイル名の番号が抜けています：" + (gaps.length > 20 ? gaps.slice(0, 20).join("、") + " ほか" : gaps.join("、")));
+    if (!dup.length && !gaps.length) add("ok", "ファイル名の番号は" + min + "〜" + max + "まで抜けなく並んでいます");
+  }
+  // トンボ付きとなしの混在
+  const sized = ok.filter(r => r.guides);
+  const withT = sized.filter(r => r.tombo).length;
+  if (withT && withT < sized.length) add("warn", "トンボ付きの原稿（" + withT + "枚）と、トンボなしの原稿（" + (sized.length - withT) + "枚）が混ざっています。");
+  // サイズのばらつき
+  const sizes = new Set(ok.filter(r => !(r.guides && r.guides.spread) && !r.tombo).map(r => r.width + "×" + r.height));
+  if (sizes.size > 1) add("warn", "単ページの原稿で、サイズが違うものが混ざっています（" + Array.from(sizes).slice(0, 4).join("、") + (sizes.size > 4 ? " ほか" : "") + "）。");
+  return out;
+}
+
+// ---------- 結果の表示 ----------
+let filter = "all";
+document.querySelectorAll("[data-filter]").forEach(btn => btn.addEventListener("click", () => {
+  filter = btn.dataset.filter;
+  document.querySelectorAll("[data-filter]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+  renderResults();
+}));
+$("clearBtn").addEventListener("click", () => { analyzed.forEach(freeResult); analyzed = []; skippedFiles = []; $("resultsCard").style.display = "none"; showMessage(""); });
+$("copyBtn").addEventListener("click", async () => {
+  const LV = { ok: "OK", warn: "注意", error: "エラー", info: "情報" };
+  let t = "入稿前チェック結果\n設定：" + sizeLabel() + "・塗り足し" + cfg.bleed + "mm・" + kindLabel() + "・" + cfg.dpi + "dpi\n\n";
+  batchChecks().forEach(o => t += "［" + LV[o.level] + "］" + o.text + "\n");
+  t += "\n";
+  analyzed.forEach(r => {
+    t += "■ " + r.name + "（" + pageLabel(r) + "・" + LV[r.level] + (cfg.adult ? "・修正" + (r.censorOk ? "確認済み" : "未確認") : "") + "）\n";
+    r.issues.forEach(o => { if (o.level !== "ok") t += "　［" + LV[o.level] + "］" + o.text + "\n"; });
+  });
+  const btn = $("copyBtn");
+  try { await navigator.clipboard.writeText(t); btn.textContent = "コピーしました"; }
+  catch (e) { btn.textContent = "コピーできませんでした"; }
+  setTimeout(() => { btn.textContent = "結果をテキストでコピー"; }, 1800);
+});
+function sizeLabel() { const o = OPTIONS.size.find(x => x[0] === cfg.size); return cfg.size === "custom" ? cfg.customW + "×" + cfg.customH + "mm" : o[1]; }
+function kindLabel() { return OPTIONS.kind.find(x => x[0] === cfg.kind)[1]; }
+
+function tagEl(level) {
+  const t = document.createElement("span");
+  t.className = "tag " + level;
+  t.textContent = { ok: "OK", warn: "注意", error: "エラー", info: "情報" }[level];
+  return t;
+}
+function liEl(o) {
+  const li = document.createElement("li");
+  li.appendChild(tagEl(o.level));
+  const s = document.createElement("span"); s.textContent = o.text;
+  li.appendChild(s);
+  return li;
+}
+
+function renderResults() {
+  if (!analyzed.length && !skippedFiles.length) return;
+  assignPages();
+  $("resultsCard").style.display = "block";
+  const counts = { ok: 0, warn: 0, error: 0 };
+  analyzed.forEach(r => counts[r.level]++);
+  const sum = $("summary"); sum.innerHTML = "";
+  [["error", "エラー"], ["warn", "注意"], ["ok", "OK"]].forEach(([k, l]) => {
+    const p = document.createElement("span"); p.className = "pill " + k; p.textContent = l + " " + counts[k] + "件"; sum.appendChild(p);
+  });
+  $("censorStart").hidden = !(cfg.adult && analyzed.some(r => r.preview));
+  const batch = $("batch"); batch.innerHTML = "";
+  batchChecks().forEach(o => batch.appendChild(liEl(o)));
+
+  const box = $("results"); box.innerHTML = "";
+  analyzed.filter(r => filter === "all" || r.level !== "ok").forEach(r => {
+    const card = document.createElement("div");
+    card.className = "result " + r.level;
+    const left = document.createElement("div");
+    if (r.thumb) {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "thumb-btn";
+      btn.setAttribute("aria-label", r.name + " を拡大して見る");
+      btn.appendChild(drawThumb(r));
+      btn.addEventListener("click", () => openViewer(r, btn));
+      left.appendChild(btn);
+    }
+    const right = document.createElement("div");
+    const lab = document.createElement("span"); lab.className = "page-label"; lab.textContent = pageLabel(r); right.appendChild(lab);
+    const h3 = document.createElement("h3"); h3.textContent = r.name; right.appendChild(h3);
+    if (!r.fatal) {
+      const meta = document.createElement("div"); meta.className = "meta";
+      meta.textContent = r.format + "・" + r.width + "×" + r.height + "px・" + (MODE_LABEL[r.modeKey] || "") + (r.dpiMeta ? "・" + Math.round(r.dpiMeta) + "dpi" : "") + (r.layers != null ? "・レイヤー" + r.layers + "枚" : "");
+      right.appendChild(meta);
+    }
+    const ul = document.createElement("ul"); ul.className = "issues";
+    r.issues.forEach(o => ul.appendChild(liEl(o)));
+    right.appendChild(ul);
+    if (cfg.adult && r.preview) {
+      const cb = document.createElement("button");
+      cb.type = "button"; cb.className = "censor-btn";
+      cb.setAttribute("aria-pressed", String(!!r.censorOk));
+      cb.textContent = r.censorOk ? "✓ 修正確認済み" : "修正を確認した";
+      cb.addEventListener("click", () => { r.censorOk = !r.censorOk; renderResults(); });
+      right.appendChild(cb);
+    }
+    card.appendChild(left); card.appendChild(right);
+    box.appendChild(card);
+  });
+  if (!box.children.length) { const p = document.createElement("p"); p.textContent = "注意・エラーのある原稿はありません。"; box.appendChild(p); }
+}
+
+function drawThumb(r) {
+  const src = r.thumb;
+  const c = document.createElement("canvas");
+  c.width = src.width; c.height = src.height;
+  c.className = "thumb";
+  const ctx = c.getContext("2d");
+  ctx.drawImage(src, 0, 0);
+  drawOverlay(ctx, c.width, c.height, r, 1.5);
+  return c;
+}
+
+// 安全線の外の色付け・ノドの影・仕上がり線・安全線・色の範囲を重ねる
+function drawOverlay(ctx, W, H, r, lw) {
+  if (r.guides) {
+    const mgx = r.guides.marginX || 0, mgy = r.guides.marginY || 0;
+    const pxmm = W / (r.guides.mmW + mgx * 2);
+    const ox = mgx * pxmm, oy = mgy * pxmm; // トンボ用の余白
+    const b = (mgx + cfg.bleed) * pxmm, by = (mgy + cfg.bleed) * pxmm;
+    const sf = (mgx + cfg.bleed + cfg.safe) * pxmm, sfy = (mgy + cfg.bleed + cfg.safe) * pxmm;
+    if (cfg.tintOutside) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255,140,0,0.16)";
+      ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(sf, sfy, W - sf * 2, H - sfy * 2);
+      ctx.fill("evenodd");
+      ctx.restore();
+    }
+    if (cfg.gutterShade && r.side) {
+      const g = Math.max(0, cfg.gutter) * pxmm;
+      const DARK = "rgba(0,0,0,0.42)";
+      const shade = (x0, dir) => {
+        if (g <= 0) return;
+        const x1 = x0 + dir * g;
+        const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+        grad.addColorStop(0, DARK); grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(Math.min(x0, x1), 0, g, H);
+      };
+      if (r.side === "spread") { shade(W / 2, -1); shade(W / 2, 1); }
+      else if (r.side === "left") { ctx.fillStyle = DARK; ctx.fillRect(W - b, 0, b, H); shade(W - b, -1); } // 左ページはノドが右側
+      else { ctx.fillStyle = DARK; ctx.fillRect(0, 0, b, H); shade(b, 1); }                                // 右ページはノドが左側
+    }
+    ctx.lineWidth = lw;
+    if (ox > 0 || oy > 0) { ctx.strokeStyle = "#8a8a8a"; ctx.setLineDash([]); ctx.strokeRect(ox, oy, W - ox * 2, H - oy * 2); } // 塗り足しの外側
+    ctx.strokeStyle = "#2f7fd8"; ctx.setLineDash([]);
+    ctx.strokeRect(b, by, W - b * 2, H - by * 2);
+    ctx.strokeStyle = "#e08a00"; ctx.setLineDash([lw * 3, lw * 2]);
+    ctx.strokeRect(sf, sfy, W - sf * 2, H - sfy * 2);
+    if (r.guides.spread) {
+      ctx.strokeStyle = "#2f7fd8"; ctx.setLineDash([lw * 1.5, lw * 1.5]);
+      ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  if (r.stats && r.stats.bbox && cfg.kind !== "color") {
+    const sx = W / r.width, sy = H / r.height;
+    const [x0, y0, x1, y1] = r.stats.bbox;
+    ctx.strokeStyle = "#e03030"; ctx.lineWidth = lw + 0.5;
+    const pad = lw * 2;
+    ctx.strokeRect(x0 * sx - pad, y0 * sy - pad, Math.max(4, (x1 - x0 + 1) * sx + pad * 2), Math.max(4, (y1 - y0 + 1) * sy + pad * 2));
+  }
+}
+
+// ---------- 拡大プレビュー ----------
+let viewerIndex = -1, viewerReturn = null, censorMode = false;
+function viewerList() { return analyzed.filter(r => r.preview && (censorMode || filter === "all" || r.level !== "ok")); }
+function openViewer(r, from) {
+  censorMode = false;
+  const list = viewerList();
+  viewerIndex = list.indexOf(r);
+  if (viewerIndex < 0) return;
+  viewerReturn = from || null;
+  $("viewer").hidden = false;
+  document.body.style.overflow = "hidden";
+  drawViewer();
+  $("vClose").focus();
+}
+function startCensor() {
+  censorMode = true;
+  const list = viewerList();
+  if (!list.length) return;
+  const first = list.findIndex(r => !r.censorOk);
+  viewerIndex = first < 0 ? 0 : first;
+  viewerReturn = $("censorStart");
+  $("viewer").hidden = false;
+  document.body.style.overflow = "hidden";
+  drawViewer();
+  $("vCensor").focus();
+}
+function closeViewer() {
+  if (censorMode) { censorMode = false; renderResults(); }
+  $("viewer").hidden = true;
+  document.body.style.overflow = "";
+  if (viewerReturn) viewerReturn.focus();
+}
+// 「仕上がりで見る」：仕上がり線の外（断ち切られる部分）を、確認モードの背景と同じ色で隠して、
+// 製本後に見える範囲だけを表示する（ページの大きさと位置はいつもの表示と同じ）
+let viewTrimmed = false;
+function drawTrimmed(c, ctx, img, r) {
+  const W = r.preview.w, H = r.preview.h;
+  c.width = W; c.height = H;
+  ctx.drawImage(img, 0, 0, W, H);
+  const mgx = r.guides.marginX || 0, mgy = r.guides.marginY || 0;
+  const pxmm = W / (r.guides.mmW + mgx * 2);
+  const sx = (mgx + cfg.bleed) * pxmm, sy = (mgy + cfg.bleed) * pxmm;
+  const tw = W - sx * 2, th = H - sy * 2;
+  // 仕上がり線の外側を塗りつぶす
+  ctx.fillStyle = "#161616";
+  ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(sx, sy, tw, th);
+  ctx.fill("evenodd");
+  // ノドの影（設定がオンのとき）
+  if (!censorMode && cfg.gutterShade && r.side) {
+    const g = Math.max(0, cfg.gutter) * pxmm;
+    const shade = (x0, dir) => {
+      if (g <= 0) return;
+      const x1 = x0 + dir * g;
+      const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+      grad.addColorStop(0, "rgba(0,0,0,0.42)"); grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(Math.min(x0, x1), sy, g, th);
+    };
+    if (r.side === "spread") { shade(W / 2, -1); shade(W / 2, 1); }
+    else if (r.side === "left") shade(sx + tw, -1); // 左ページはノドが右側
+    else shade(sx, 1);                               // 右ページはノドが左側
+  }
+}
+
+function drawViewer() {
+  const list = viewerList();
+  if (!list.length) { closeViewer(); return; }
+  viewerIndex = Math.max(0, Math.min(viewerIndex, list.length - 1));
+  const r = list[viewerIndex];
+  $("viewerTitle").textContent = r.name;
+  const done = censorMode ? list.filter(x => x.censorOk).length : 0;
+  $("viewerMeta").textContent = pageLabel(r) + "　" + (viewerIndex + 1) + " / " + list.length + (censorMode ? "　（修正確認済み " + done + " / " + list.length + "）" : "");
+  const vc = $("vCensor");
+  vc.hidden = !cfg.adult;
+  vc.setAttribute("aria-pressed", String(!!r.censorOk));
+  vc.textContent = r.censorOk ? (censorMode ? "✓ 確認済み・次へ" : "✓ 修正確認済み") : (censorMode ? "修正OK・次へ" : "修正を確認した");
+  $("vPrev").disabled = viewerIndex === 0;
+  $("vNext").disabled = viewerIndex === list.length - 1;
+  const vt = $("vTrim");
+  vt.disabled = !r.guides;
+  vt.setAttribute("aria-pressed", String(viewTrimmed));
+  vt.textContent = viewTrimmed ? "いつもの表示に戻す" : "仕上がりで見る";
+  const paint = img => {
+    const c = $("viewerCanvas");
+    const ctx = c.getContext("2d");
+    if (viewTrimmed && r.guides) { drawTrimmed(c, ctx, img, r); return; }
+    c.width = r.preview.w; c.height = r.preview.h;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    if (!censorMode) drawOverlay(ctx, c.width, c.height, r, Math.max(2, c.height / 700));
+  };
+  if (r.previewImg && r.previewImg.complete) paint(r.previewImg);
+  else {
+    const img = new Image();
+    img.onload = () => { r.previewImg = img; if (list[viewerIndex] === r) paint(img); };
+    img.src = r.preview.url;
+  }
+}
+$("vClose").addEventListener("click", closeViewer);
+$("censorStart").addEventListener("click", startCensor);
+function censorOkNext() {
+  const list = viewerList();
+  const r = list[viewerIndex];
+  if (!r) return;
+  if (!censorMode) { r.censorOk = !r.censorOk; drawViewer(); renderResults(); return; }
+  r.censorOk = true;
+  const next = list.findIndex((x, i) => i > viewerIndex && !x.censorOk);
+  const anyLeft = list.findIndex(x => !x.censorOk);
+  if (next >= 0) { viewerIndex = next; drawViewer(); }
+  else if (anyLeft >= 0) { viewerIndex = anyLeft; drawViewer(); }
+  else { closeViewer(); }
+}
+$("vCensor").addEventListener("click", censorOkNext);
+$("vPrev").addEventListener("click", () => { viewerIndex--; drawViewer(); });
+$("vNext").addEventListener("click", () => { viewerIndex++; drawViewer(); });
+$("vTrim").addEventListener("click", () => { viewTrimmed = !viewTrimmed; drawViewer(); });
+$("vZoom").addEventListener("click", () => {
+  const v = $("viewer"); v.classList.toggle("fit");
+  $("vZoom").textContent = v.classList.contains("fit") ? "拡大表示" : "画面に合わせる";
+});
+document.addEventListener("keydown", e => {
+  if ($("viewer").hidden) return;
+  if (e.key === "Escape") closeViewer();
+  else if (e.key === "Enter" && censorMode && document.activeElement && document.activeElement.id !== "vClose") { e.preventDefault(); censorOkNext(); }
+  else if (e.key === "ArrowLeft" && !$("vPrev").disabled) { viewerIndex--; drawViewer(); }
+  else if (e.key === "ArrowRight" && !$("vNext").disabled) { viewerIndex++; drawViewer(); }
+});
+$("viewer").addEventListener("click", e => { if (e.target.classList.contains("viewer-body")) closeViewer(); });
+
+// ---------- フッター ----------
+if (SUPPORT_URL) {
+  const p = $("support"), a = document.createElement("a");
+  a.href = SUPPORT_URL; a.textContent = SUPPORT_TEXT; a.target = "_blank"; a.rel = "noopener";
+  p.appendChild(a); p.style.display = "block";
+}
+if (CREDIT_TEXT || NOTE_URL) {
+  const cr = $("credit");
+  if (CREDIT_TEXT) cr.appendChild(document.createTextNode(CREDIT_TEXT + (NOTE_URL ? "　" : "")));
+  if (NOTE_URL) { const a = document.createElement("a"); a.href = NOTE_URL; a.textContent = NOTE_TEXT; a.target = "_blank"; a.rel = "noopener"; cr.appendChild(a); }
+}
+
+// ---------- 画面の明るさの切り替え（応援版のみ） ----------
+(function () {
+  const sw = document.getElementById("themeSwitch");
+  if (!SUPPORT_EDITION || !sw) return;
+  sw.classList.add("show");
+  const cur = () => { try { return localStorage.getItem("preflight-theme") || "auto"; } catch (e) { return "auto"; } };
+  const mark = () => sw.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.theme === cur()));
+  sw.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    try { localStorage.setItem("preflight-theme", b.dataset.theme); } catch (e) {}
+    applyTheme(); mark();
+  }));
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  mark();
+})();
+</script>
+</body>
+</html>
